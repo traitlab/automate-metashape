@@ -27,8 +27,8 @@ project_crs: "EPSG::32617"
 
 # Project to load. If blank, creates a new empty project.
 # Even if loading an existing project, all processing is saved as a new project. The original project file is not modified (except when new_chunk is enabled).
-load_project: "/mnt/nfs/conrad/labolaliberte_metashape_projects/2025/20251021_bciwhole_p5/20251021_bciwhole_p5.psx"
-new_chunk: True # When loading an existing project, should a new chunk be created inside the loaded project?
+load_project: ""
+new_chunk: False # When loading an existing project, should a new chunk be created inside the loaded project?
 
 #### Processing parameters:
 ## It is best to leave the default settings of this section unchanged.
