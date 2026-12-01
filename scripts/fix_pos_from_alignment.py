@@ -231,7 +231,13 @@ def tag_from_row(row):
 
 def tag_from_photo(p):
     lat, lon, alt = p["tag"]
-    return {"lat": lat, "lon": lon, "alt": alt, "rotation": tuple(p["rotation"]), "accuracy": tuple(p["accuracy"])}
+    return {
+        "lat": lat,
+        "lon": lon,
+        "alt": alt,
+        "rotation": tuple(p["rotation"]),
+        "accuracy": tuple(p["accuracy"]),
+    }
 
 
 # --- events -----------------------------------------------------------------
@@ -316,11 +322,19 @@ def events_from_pgt(pgt, tags, local, warn):
         lat, lon = local.latlon(x, y)
         k = bisect.bisect_left(tagged, i)
         near = min(
-            (j for j in (tagged[k - 1] if k > 0 else None, tagged[k] if k < len(tagged) else None) if j is not None),
+            (
+                j
+                for j in (tagged[k - 1] if k > 0 else None, tagged[k] if k < len(tagged) else None)
+                if j is not None
+            ),
             key=lambda j: abs(j - i),
             default=None,
         )
-        ref = events[near] if near is not None else {"rotation": (None, None, None), "accuracy": (None, None)}
+        ref = (
+            events[near]
+            if near is not None
+            else {"rotation": (None, None, None), "accuracy": (None, None)}
+        )
         events[i] = {
             "lat": lat,
             "lon": lon,
@@ -352,7 +366,7 @@ def assign(photos, events, aligned, local, args):
             if d1 <= args.clear_dist and d2 >= args.separation:
                 clear.setdefault(i, d1)
         if len(clear) == 1:
-            (i, d), = clear.items()
+            ((i, d),) = clear.items()
             p["event"], p["rule"], p["d_event"] = i, "clear", d
         elif len(clear) > 1:
             p["rule"] = "kept"
@@ -367,9 +381,7 @@ def assign(photos, events, aligned, local, args):
     taken = {p["event"] for p in photos if p["rule"] == "clear"}
 
     clear = sorted(
-        (p["number"], p["event"] - (p["number"] - n0))
-        for p in numbered
-        if p["rule"] == "clear"
+        (p["number"], p["event"] - (p["number"] - n0)) for p in numbered if p["rule"] == "clear"
     )
     nums = [c[0] for c in clear]
     shifts = [c[1] for c in clear]
@@ -424,7 +436,17 @@ def write_outputs(photos, events, local, pos_out, report_out):
     with open(report_out, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(
-            ["label", "number", "rule", "event", "event_source", "d_aligned_event_m", "moved_m", "chunks", "note"]
+            [
+                "label",
+                "number",
+                "rule",
+                "event",
+                "event_source",
+                "d_aligned_event_m",
+                "moved_m",
+                "chunks",
+                "note",
+            ]
         )
         for p in photos:
             v = events[p["event"]] if p["event"] is not None else p["current"]
@@ -500,7 +522,9 @@ def process_mission(mission, aligned, args):
     tags = [dict(p["current"], second=p["second"]) for p in photos]
     if pgt:
         events, arm = events_from_pgt(pgt[0], tags, local, warn)
-        source = f"{os.path.basename(pgt[0])} ({len(events)} events, lever arm along {arm[0]:+.2f} m)"
+        source = (
+            f"{os.path.basename(pgt[0])} ({len(events)} events, lever arm along {arm[0]:+.2f} m)"
+        )
     else:
         events = order_tags(tags, local)
         for e in events:
