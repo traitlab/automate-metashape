@@ -1125,7 +1125,7 @@ class MetashapeWorkflowLefolab:
         Helper function called by build_dem_orthomosaic. build_export_orthomosaic builds and exports an ortho based on the current elevation data.
         build_dem_orthomosaic sets the current elevation data and calls build_export_orthomosaic (one or more times depending on how many orthomosaics requested)
 
-        Note that an orthomosaic built onto a DSM always has a reslution of 1/4 the DSM, and one built onto the mesh has a resolution of the GSD.
+        Metashape picks the pixel size from the photos' ground sampling distance.
         """
         timer4a = time.time()
 

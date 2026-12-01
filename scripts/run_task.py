@@ -64,6 +64,18 @@ whose cameras have the higher mean reference error:
         --task deduplicate_cameras \
         --task build_depth_maps --task build_point_cloud
 
+To build the orthomosaic on another surface (e.g. a DSM from lidar) without
+touching the original chunk, copy it first.
+copy_chunk leaves out the point cloud and depth maps, and the rest of the chain
+runs on the copy:
+
+    python scripts/run_task.py \
+        --project path/to/project.psx \
+        --task copy_chunk --copy-label dsm_fixed \
+        --task import_dem --dem path/to/dsm_fixed.tif \
+        --task build_orthomosaic --task export_ortho \
+        --crs EPSG::32617 --output out/
+
 The project is saved after each step that changes it, as the pipeline does, so a
 failure late in a chain doesn't discard the work before it. Pass --no-save for a
 throwaway run.
@@ -204,7 +216,22 @@ def task_build_dem_highdis(doc, chunk, args):
 
 
 def task_build_orthomosaic(doc, chunk, args):
-    process.build_orthomosaic(chunk, args.crs, config_file=args.config_file)
+    process.build_orthomosaic(
+        chunk, args.crs, resolution=args.ortho_resolution, config_file=args.config_file
+    )
+
+
+def task_copy_chunk(doc, chunk, args):
+    copy = process.copy_chunk(chunk, label=args.copy_label)
+    print(f"[run_task] copied '{chunk.label}' to '{copy.label}' (without point cloud/depth maps)")
+    # Later steps in the chain work on the copy, leaving the original untouched.
+    return copy
+
+
+def task_import_dem(doc, chunk, args):
+    require(args, "dem")
+    elevation = process.import_dem(chunk, args.dem, nodata=args.dem_nodata)
+    print(f"[run_task] imported '{elevation.label}' as the active DEM of '{chunk.label}'")
 
 
 def task_remove_orthophotos(doc, chunk, args):
@@ -267,6 +294,7 @@ TASKS = {
     "align_chunks": task_align_chunks,
     "merge_chunks": task_merge_chunks,
     "deduplicate_cameras": task_deduplicate_cameras,
+    "copy_chunk": task_copy_chunk,
     "reset_region": task_reset_region,
     "build_depth_maps": task_build_depth_maps,
     "build_depth_maps_highdis": task_build_depth_maps_highdis,
@@ -275,6 +303,7 @@ TASKS = {
     "build_model": task_build_model,
     "build_dem": task_build_dem,
     "build_dem_highdis": task_build_dem_highdis,
+    "import_dem": task_import_dem,
     "build_orthomosaic": task_build_orthomosaic,
     "remove_orthophotos": task_remove_orthophotos,
     "export_ortho": task_export_ortho,
@@ -421,6 +450,24 @@ def parse_args(argv):
         help="DEM build and export resolution in meters/pixel",
     )
     parser.add_argument(
+        "--ortho-resolution",
+        type=float,
+        default=None,
+        help="build_orthomosaic pixel size in meters. Defaults to the photos' ground\n"
+        "sampling distance, whatever the DEM's resolution.",
+    )
+    parser.add_argument(
+        "--copy-label",
+        help="Label for the chunk copy_chunk creates (default 'Copy of <chunk>')",
+    )
+    parser.add_argument("--dem", help="GeoTIFF DEM for import_dem")
+    parser.add_argument(
+        "--dem-nodata",
+        type=float,
+        default=None,
+        help="No-data value of the --dem file. Defaults to the one the file declares.",
+    )
+    parser.add_argument(
         "--no-cuda", action="store_true", help="Use OpenCL instead of CUDA for GPU steps"
     )
     parser.add_argument(
@@ -473,8 +520,8 @@ def main(argv):
         else:
             print(f"[run_task] {task_name} on chunk '{chunk.label}'")
 
-        # merge_chunks hands back the chunk it created; the rest of the chain
-        # continues on that instead of the one --chunk selected.
+        # merge_chunks and copy_chunk hand back the chunk they created; the rest
+        # of the chain continues on that instead of the one --chunk selected.
         replacement = TASKS[task_name](doc, chunk, args)
         if replacement is not None:
             chunk = replacement

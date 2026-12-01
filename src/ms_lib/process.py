@@ -794,6 +794,67 @@ def build_dem(
         chunk.elevation.label = label
 
 
+def copy_chunk(chunk, label=None, items=(Metashape.DataSource.TiePointsData,)):
+    """Copy a chunk into the same document and return the copy.
+
+    The copy keeps cameras, calibration, alignment and reference data, plus only
+    the assets listed in ``items`` (tie points by default). Leaving out the point
+    cloud and depth maps keeps the copy cheap, which is what you want for trying
+    another surface under the same alignment.
+    """
+    copy = chunk.copy(items=list(items), keypoints=False)
+    copy.label = label or f"Copy of {chunk.label}"
+    return copy
+
+
+def _raster_nodata(path):
+    """The no-data value of a GeoTIFF's first band, or None if it declares none."""
+    try:
+        from osgeo import gdal  # only import_dem needs GDAL
+    except ImportError as e:
+        raise RuntimeError(
+            f"GDAL (osgeo) is needed to read the no-data value of {path}; "
+            "install it or pass the value explicitly"
+        ) from e
+    dataset = gdal.Open(path)
+    if dataset is None:
+        raise RuntimeError(f"GDAL cannot open {path}")
+    return dataset.GetRasterBand(1).GetNoDataValue()
+
+
+def import_dem(chunk, path, label=None, nodata=None):
+    """Import a GeoTIFF DEM into ``chunk`` and make it the active elevation.
+
+    The file's own CRS is used. The DEM is added next to any existing one rather
+    than replacing it, and labelled ``label`` (default: the file name) so the two
+    can be told apart.
+
+    ``nodata`` defaults to the value the file declares (e.g. -9999 for a DJI
+    Terra DSM). Metashape would otherwise read those cells as real elevations
+    and project photos onto them. Pass it only for a file that declares none or
+    the wrong one.
+    """
+    if nodata is None:
+        nodata = _raster_nodata(path)
+    before = {e.key for e in chunk.elevations}
+    chunk.importRaster(
+        path=path,
+        raster_type=Metashape.ElevationData,
+        nodata_value=-32767 if nodata is None else nodata,
+        has_nodata_value=nodata is not None,
+        replace_asset=False,
+    )
+    imported = [e for e in chunk.elevations if e.key not in before]
+    if len(imported) != 1:
+        raise RuntimeError(
+            f"expected one new elevation after importing {path}, got {len(imported)}"
+        )
+    elevation = imported[0]
+    elevation.label = label or os.path.basename(path)
+    chunk.elevation = elevation
+    return elevation
+
+
 def build_orthomosaic(
     chunk,
     crs,
@@ -801,6 +862,7 @@ def build_orthomosaic(
     fill_holes=None,
     refine_seamlines=None,
     surface_data=Metashape.ElevationData,
+    resolution=None,
     subdivide_task=None,
     section="buildOrthomosaic",
     config_file=None,
@@ -808,7 +870,9 @@ def build_orthomosaic(
     """Build an orthomosaic over the active elevation, projected into ``crs``.
 
     ``crs`` is a required "EPSG::<code>" string. Requires an active DEM (see
-    build_dem).
+    build_dem). ``resolution`` is the pixel size in metres; leave it out to let
+    Metashape take it from the photos' ground sampling distance, whatever the
+    DEM's own resolution.
     """
     p = step_params(
         section,
@@ -831,5 +895,6 @@ def build_orthomosaic(
         refine_seamlines=p["refine_seamlines"],
         subdivide_task=subdivide_task,
         projection=projection,
+        resolution=resolution or 0,
         replace_asset=True,
     )
